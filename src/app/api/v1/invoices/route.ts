@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { generateInvoiceNumber } from "@/lib/invoice-number";
 import { calculateInvoiceTotals } from "@/lib/invoice-calculations";
 import { dispatchWebhook } from "@/lib/webhook-dispatcher";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { hasBusinessFeatures } from "@/lib/plan-limits";
 import { z } from "zod";
 
 async function authenticateRequest(request: Request) {
@@ -27,7 +29,7 @@ async function authenticateRequest(request: Request) {
     return { error: "Invalid or inactive API Key.", status: 401 };
   }
 
-  if (keyRecord.user.plan !== "BUSINESS") {
+  if (!hasBusinessFeatures(resolveEffectivePlan(keyRecord.user))) {
     return { error: "Developer API is exclusively available for NotaKu Business accounts.", status: 403 };
   }
 

@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { renderInvoicePDF } from "@/lib/pdf/invoice-template";
 import type { InvoiceData } from "@/lib/pdf/types";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { isPaidPlan } from "@/lib/plan-limits";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +39,7 @@ export async function GET(request: Request) {
       bankAccountNumber: true,
       bankAccountName: true,
       plan: true,
+      subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
       invoiceColor: true,
       invoiceFont: true,
     },
@@ -98,7 +101,7 @@ export async function GET(request: Request) {
     taxRate: 11,
     taxAmount: 198000,
     total: 1998000,
-    isFree: user?.plan === "FREE",
+    isFree: !isPaidPlan(resolveEffectivePlan(user)),
     template: templateParam,
     themeColor: colorParam || user?.invoiceColor || "#0f6b4f",
     themeFont: fontParam || user?.invoiceFont || "Helvetica",

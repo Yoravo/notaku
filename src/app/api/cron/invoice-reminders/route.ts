@@ -142,16 +142,22 @@ export async function GET(request: Request) {
       reminderType = "reminder_overdue";
     }
 
-    // Jika invoice sudah lewat jatuh tempo tapi masih berstatus SENT, update ke OVERDUE
+    // Conditional SENT->OVERDUE transition prevents overwriting a concurrent PAID settlement.
     if (invoiceDueDateStr < todayStr && invoice.status === "SENT") {
       try {
-        await prisma.invoice.update({
-          where: { id: invoice.id },
+        const overdueUpdate = await prisma.invoice.updateMany({
+          where: { id: invoice.id, status: "SENT" },
           data: { status: "OVERDUE" },
         });
+        if (overdueUpdate.count === 0) {
+          results.skippedDuplicateOrNoEmail++;
+          continue;
+        }
         results.statusUpdatedToOverdue++;
       } catch (err) {
         console.error(`[CRON_UPDATE_STATUS_FAILED] Invoice ${invoice.id}:`, err);
+        results.errors++;
+        continue;
       }
     }
 
@@ -265,9 +271,9 @@ export async function GET(request: Request) {
         html: emailHtml,
       });
 
-      // Update state reminder pada invoice untuk idempotency mutlak
-      await prisma.invoice.update({
-        where: { id: invoice.id },
+      // Update state reminder hanya jika invoice masih belum lunas
+      await prisma.invoice.updateMany({
+        where: { id: invoice.id, status: { in: ["SENT", "OVERDUE"] } },
         data: {
           lastReminderType: reminderType,
           lastReminderAt: now,

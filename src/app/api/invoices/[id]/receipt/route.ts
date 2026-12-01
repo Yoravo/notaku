@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import { renderReceiptPDF } from "@/lib/pdf/receipt-template";
 import { terbilangRupiah } from "@/lib/terbilang";
 import { formatDateWIB } from "@/lib/invoice-utils";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { isPaidPlan } from "@/lib/plan-limits";
 
 export async function GET(
   request: Request,
@@ -21,7 +23,15 @@ export async function GET(
 
   const invoice = await prisma.invoice.findUnique({
     where: { id, userId: session.user.id },
-    include: { items: true, customer: true, user: true },
+    include: {
+      items: true,
+      customer: true,
+      user: {
+        include: {
+          subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
+        },
+      },
+    },
   });
 
   if (!invoice) {
@@ -79,7 +89,7 @@ export async function GET(
     total: totalAmount,
     totalWords: invoice.currency === "IDR" ? terbilangRupiah(totalAmount) : "",
     notes: invoice.notes || undefined,
-    isFree: invoice.user.plan === "FREE",
+    isFree: !isPaidPlan(resolveEffectivePlan(invoice.user)),
   };
 
   try {

@@ -1170,7 +1170,18 @@
     "payoutPriorityFeature": "Prioritas Pencairan Saldo",
     "included": "Termasuk",
     "priorityFast": "Prioritas Utama",
-    "standard": "Standar"
+    "standard": "Standar",
+    "paymentCheckingTitle": "Memverifikasi status pembayaran...",
+    "paymentCheckingDesc": "Kami sedang memeriksa konfirmasi pembayaran terbaru dari gateway Mayar.",
+    "paymentCompletedTitle": "Pembayaran terkonfirmasi",
+    "paymentCompletedDesc": "Lihat status paket Anda di bawah.",
+    "paymentPendingTitle": "Pembayaran masih menunggu konfirmasi",
+    "paymentPendingDesc": "Jika sudah membayar, klik Cek Ulang Status. Jangan bayar lagi selama menunggu konfirmasi.",
+    "paymentRejectedTitle": "Pembayaran tidak selesai atau kedaluwarsa",
+    "paymentRejectedDesc": "Tautan pembayaran sebelumnya sudah tidak aktif. Anda dapat memulai checkout baru kapan saja.",
+    "paymentErrorTitle": "Gagal memeriksa status pembayaran",
+    "paymentErrorDesc": "Terjadi kendala koneksi saat memverifikasi ke Mayar. Silakan coba cek ulang beberapa saat lagi.",
+    "paymentRecheckButton": "Cek Ulang Status"
   },
   "referrals": {
     "title": "Program Referral & Afiliasi",

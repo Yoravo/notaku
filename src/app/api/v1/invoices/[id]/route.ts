@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { validateApiKey } from "@/lib/api-keys";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { hasBusinessFeatures } from "@/lib/plan-limits";
 
 async function authenticateRequest(request: Request) {
   const authHeader = request.headers.get("authorization");
@@ -23,7 +25,7 @@ async function authenticateRequest(request: Request) {
     return { error: "Invalid or inactive API Key.", status: 401 };
   }
 
-  if (keyRecord.user.plan !== "BUSINESS") {
+  if (!hasBusinessFeatures(resolveEffectivePlan(keyRecord.user))) {
     return { error: "Developer API is exclusively available for NotaKu Business accounts.", status: 403 };
   }
 

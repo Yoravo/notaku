@@ -33,6 +33,7 @@ export async function validateApiKey(rawKey: string) {
           name: true,
           businessName: true,
           plan: true,
+          subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
         },
       },
     },

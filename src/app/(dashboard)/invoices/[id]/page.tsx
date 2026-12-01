@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { redirect, notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { isPaidPlan } from "@/lib/plan-limits";
 import { InvoiceDetailClient } from "./invoice-detail-client";
 
 export default async function InvoiceDetailPage({
@@ -23,6 +25,7 @@ export default async function InvoiceDetailPage({
           businessName: true,
           name: true,
           plan: true,
+          subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
           customDomain: true,
           customDomainVerified: true,
           subdomainSlug: true,
@@ -73,7 +76,7 @@ export default async function InvoiceDetailPage({
       address: invoice.customer.address,
     },
     businessName: invoice.user.businessName || invoice.user.name,
-    showWatermark: invoice.user.plan === "FREE",
+    showWatermark: !isPaidPlan(resolveEffectivePlan(invoice.user)),
   };
 
   return <InvoiceDetailClient invoice={serializedInvoice} />;

@@ -6,6 +6,8 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { auditLog } from "@/lib/audit-log";
 import { checkServerActionRateLimit } from "@/lib/rate-limit";
+import { getEffectivePlan } from "@/lib/effective-plan";
+import { hasProFeatures } from "@/lib/plan-limits";
 import {
   RecurringFrequency,
   RecurringStatus,
@@ -119,13 +121,8 @@ export async function createRecurringInvoice(data: {
   const user = await getUser();
   await checkServerActionRateLimit(user.id, "write");
 
-  // Validasi user plan PRO
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: { plan: true },
-  });
-
-  if (dbUser?.plan !== "PRO" && dbUser?.plan !== "BUSINESS") {
+  const effectivePlan = await getEffectivePlan(user.id);
+  if (!hasProFeatures(effectivePlan)) {
     throw new Error(
       "Fitur Invoice Berulang (Recurring Invoices) adalah fitur eksklusif paket NotaKu PRO dan Business. Silakan upgrade paket Anda."
     );
@@ -195,6 +192,13 @@ export async function updateRecurringInvoiceStatus(
   const user = await getUser();
   await checkServerActionRateLimit(user.id, "write");
 
+  const effectivePlan = await getEffectivePlan(user.id);
+  if (!hasProFeatures(effectivePlan)) {
+    throw new Error(
+      "Fitur Invoice Berulang (Recurring Invoices) adalah fitur eksklusif paket NotaKu PRO dan Business. Silakan upgrade paket Anda."
+    );
+  }
+
   const current = await getRecurringInvoiceById(id);
   if (!current) {
     throw new Error("Data tagihan berulang tidak ditemukan");
@@ -225,6 +229,13 @@ export async function deleteRecurringInvoice(id: string) {
 export async function triggerRecurringInvoiceNow(id: string) {
   const user = await getUser();
   await checkServerActionRateLimit(user.id, "write");
+
+  const effectivePlan = await getEffectivePlan(user.id);
+  if (!hasProFeatures(effectivePlan)) {
+    throw new Error(
+      "Fitur Invoice Berulang (Recurring Invoices) adalah fitur eksklusif paket NotaKu PRO dan Business. Silakan upgrade paket Anda."
+    );
+  }
 
   const current = await getRecurringInvoiceById(id);
   if (!current) {

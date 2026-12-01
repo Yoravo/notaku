@@ -22,6 +22,8 @@ let reconcilePaymentAttempt;
 let processPaymentOutbox;
 let sendDiscordWebhook;
 let webhookPost;
+let reminderCronGet;
+let getEffectivePlan;
 let gatewayTransaction;
 let discordResponse;
 let discordRequests;
@@ -122,6 +124,7 @@ before(async () => {
   process.env.MAYAR_MERCHANT_ID = 'merchant_test';
   process.env.MAYAR_ENVIRONMENT = 'sandbox';
   process.env.MAYAR_WEBHOOK_TOKEN = 'integration-webhook-token';
+  process.env.CRON_SECRET = 'integration-cron-secret';
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
@@ -129,7 +132,7 @@ before(async () => {
       discordRequests.push({ url, init });
       return discordResponse;
     }
-    assert.match(url, /^https:\/\/api\.mayar\.io\/hl\/v2\/transactions\/provider_tx_1$/);
+    assert.match(url, /^https:\/\/api\.mayar\.io\/hl\/v2\/transactions\/[^/]+$/);
     return Response.json({ statusCode: 200, data: gatewayTransaction });
   };
 
@@ -138,6 +141,8 @@ before(async () => {
   ({ processPaymentOutbox } = await import('../../src/lib/payment-outbox.ts'));
   ({ sendDiscordWebhook } = await import('../../src/lib/bot-notifications.ts'));
   ({ POST: webhookPost } = await import('../../src/app/api/payment/notification/route.ts'));
+  ({ GET: reminderCronGet } = await import('../../src/app/api/cron/invoice-reminders/route.ts'));
+  ({ getEffectivePlan } = await import('../../src/lib/effective-plan.ts'));
 });
 
 beforeEach(async () => {
@@ -327,6 +332,124 @@ test('concurrent actual reconciliation calls produce one settlement in the PGlit
   assert.equal(state.transactions.length, 1);
   assert.equal(state.outbox.length, 2);
   assert.equal(state.audits.length, 1);
+});
+
+test('reminder cron reading SENT before concurrent webhook settlement and redelivery keeps invoice PAID with one balance credit', async () => {
+  await seedInvoiceAttempt();
+  await prisma.invoice.update({
+    where: { id: 'invoice_1' },
+    data: { dueDate: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000) },
+  });
+
+  const webhookReq = () => new Request('http://localhost/api/payment/notification', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-mayar-token': 'integration-webhook-token' },
+    body: JSON.stringify({ data: { paymentLinkId: 'provider_pay_1', transactionId: 'provider_tx_1' } }),
+  });
+
+  const originalFindMany = prisma.invoice.findMany.bind(prisma.invoice);
+  let intercepted = false;
+  prisma.invoice.findMany = async (...args) => {
+    const rows = await originalFindMany(...args);
+    if (!intercepted) {
+      intercepted = true;
+      // Settle + redeliver webhook right after cron reads the SENT candidate row.
+      const first = await webhookPost(webhookReq());
+      const replay = await webhookPost(webhookReq());
+      assert.equal(first.status, 200);
+      assert.equal(replay.status, 200);
+    }
+    return rows;
+  };
+
+  try {
+    const cronRes = await reminderCronGet(new Request('http://localhost/api/cron/invoice-reminders', {
+      headers: { authorization: 'Bearer integration-cron-secret' },
+    }));
+    assert.equal(cronRes.status, 200);
+    const cronBody = await cronRes.json();
+    assert.equal(cronBody.statusUpdatedToOverdue, 0);
+    assert.equal(cronBody.remindersSent, 0);
+  } finally {
+    prisma.invoice.findMany = originalFindMany;
+  }
+
+  const state = await snapshot();
+  assert.equal(state.attempt.status, 'COMPLETED');
+  assert.equal(state.invoice.status, 'PAID');
+  assert.equal(Number(state.user.balance), 99_300);
+  assert.equal(state.transactions.length, 1);
+});
+
+test('subscription reconciliation activates LITE, PRO, and BUSINESS idempotently and expires back to FREE', async () => {
+  await prisma.user.create({
+    data: { id: 'sub_user', email: 'sub@example.test', name: 'Subscriber', phone: '0811111111', plan: 'FREE' },
+  });
+  assert.equal(await getEffectivePlan('sub_user'), 'FREE');
+
+  const tiers = [
+    { plan: 'LITE', amount: 19_000, intervalDays: 30, idx: 1 },
+    { plan: 'PRO', amount: 49_000, intervalDays: 30, idx: 2 },
+    { plan: 'BUSINESS', amount: 99_000, intervalDays: 30, idx: 3 },
+  ];
+
+  for (const { plan, amount, intervalDays, idx } of tiers) {
+    const attemptId = `sub_attempt_${idx}`;
+    const payId = `sub_pay_${idx}`;
+    const txId = `sub_tx_${idx}`;
+
+    await prisma.$executeRaw`
+      INSERT INTO payment_attempt (
+        id, environment, purpose, "userId", amount, currency, plan, "intervalDays", "merchantIdSnapshot",
+        status, "providerPaymentId", "providerTransactionId", "activeCheckoutKey", "expiresAt",
+        "paymentUrl", "returnUrl", "updatedAt"
+      ) VALUES (
+        ${attemptId}, 'SANDBOX', 'SUBSCRIPTION', 'sub_user', ${amount}, 'IDR', ${plan}::"Plan", ${intervalDays},
+        'merchant_test', 'PENDING', ${payId}, ${txId}, ${`SANDBOX:subscription:sub_user:${plan}:${intervalDays}:-`},
+        NOW() + INTERVAL '1 hour', 'https://pay.invalid/sub', ${`http://localhost/billing?attemptId=${attemptId}`}, NOW()
+      )
+    `;
+
+    gatewayTransaction = paidGatewayResponse({
+      id: txId,
+      amount,
+      paymentLink: { id: payId, amount, status: 'paid', expiredAt: null, link: 'https://pay.invalid/sub', type: 'payment' },
+    });
+
+    const first = await reconcilePaymentAttempt(attemptId);
+    assert.equal(first.state, 'completed');
+    assert.equal(first.purpose, 'SUBSCRIPTION');
+    assert.equal(first.alreadyCompleted, false);
+
+    const beforeReplaySub = await prisma.subscription.findUniqueOrThrow({ where: { userId: 'sub_user' } });
+    const replay = await reconcilePaymentAttempt(attemptId);
+    assert.equal(replay.state, 'completed');
+    assert.equal(replay.alreadyCompleted, true);
+
+    const [user, sub, attempt, outbox] = await Promise.all([
+      prisma.user.findUniqueOrThrow({ where: { id: 'sub_user' } }),
+      prisma.subscription.findUniqueOrThrow({ where: { userId: 'sub_user' } }),
+      prisma.paymentAttempt.findUniqueOrThrow({ where: { id: attemptId } }),
+      prisma.paymentOutbox.findMany({ where: { attemptId } }),
+    ]);
+
+    assert.equal(user.plan, plan);
+    assert.equal(sub.status, 'ACTIVE');
+    assert.equal(sub.plan, plan);
+    assert.equal(sub.currentPeriodEnd?.getTime(), beforeReplaySub.currentPeriodEnd?.getTime());
+    assert.equal(attempt.status, 'COMPLETED');
+    assert.equal(attempt.activeCheckoutKey, null);
+    assert.equal(outbox.length, 1);
+    assert.equal(outbox[0].kind, 'ADMIN_NEW_SUBSCRIPTION');
+    assert.equal(await getEffectivePlan('sub_user'), plan);
+  }
+
+  // Expired subscription must immediately lose paid access even before daily downgrade cron runs.
+  await prisma.subscription.update({
+    where: { userId: 'sub_user' },
+    data: { currentPeriodEnd: new Date(Date.now() - 60_000) },
+  });
+  assert.equal(await getEffectivePlan('sub_user'), 'FREE');
 });
 
 // PGlite exercises these actual functions over its PostgreSQL wire protocol, but it

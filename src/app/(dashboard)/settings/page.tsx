@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { SettingsTabsClient } from "./settings-tabs-client";
 import { getDeveloperSettings } from "@/actions/developer";
 import { getBotNotificationSettings } from "@/actions/notifications";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -31,6 +32,9 @@ export default async function SettingsPage({
   const [user, devSettings, botSettings] = await Promise.all([
     prisma.user.findUnique({
       where: { id: session.user.id },
+      include: {
+        subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
+      },
     }),
     getDeveloperSettings(),
     getBotNotificationSettings(),
@@ -40,6 +44,7 @@ export default async function SettingsPage({
     redirect("/login");
   }
 
+  const effectivePlan = resolveEffectivePlan(user);
   const baseDomain = process.env.NEXT_PUBLIC_APP_DOMAIN || "notaku.store";
 
   return (
@@ -61,13 +66,13 @@ export default async function SettingsPage({
           bankAccountName: user.bankAccountName,
           bankAccountLocked: user.bankAccountLocked,
           receiveNewsletter: user.receiveNewsletter,
-          plan: user.plan,
+          plan: effectivePlan,
           invoiceTemplate: user.invoiceTemplate,
           invoiceColor: user.invoiceColor ?? "#0f6b4f",
           invoiceFont: user.invoiceFont ?? "Helvetica",
         }}
         domainData={{
-          plan: user.plan,
+          plan: effectivePlan,
           customDomain: user.customDomain,
           customDomainVerified: user.customDomainVerified,
           customDomainTxt: user.customDomainTxt,

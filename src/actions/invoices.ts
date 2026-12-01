@@ -7,7 +7,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { InvoiceStatus } from "@/generated/prisma/client";
 import { generateInvoiceNumber } from "@/lib/invoice-number";
-import { canCreateInvoice } from "@/lib/plan-limits";
+import { canCreateInvoice, isPaidPlan } from "@/lib/plan-limits";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
 import { invoiceSchema } from "@/lib/validations";
 import { auditLog } from "@/lib/audit-log";
 import { checkServerActionRateLimit } from "@/lib/rate-limit";
@@ -159,10 +160,17 @@ export async function updateInvoice(
       select: {
         status: true,
         paymentMethod: true,
-        user: { select: { plan: true } },
+        user: {
+          select: {
+            plan: true,
+            subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
+          },
+        },
       },
     });
     if (!invoice) throw new Error("Invoice tidak ditemukan");
+
+    const isFreePlan = !isPaidPlan(resolveEffectivePlan(invoice.user));
 
     const activeCheckout = await tx.paymentAttempt.count({
       where: { invoiceId: id, activeCheckoutKey: { not: null } },
@@ -180,7 +188,7 @@ export async function updateInvoice(
         "Invoice yang telah lunas melalui NotaKu Digital Payment (QRIS/VA) tidak dapat diubah.",
       );
     }
-    if (invoice.user.plan === "FREE" && invoice.status !== "DRAFT") {
+    if (isFreePlan && invoice.status !== "DRAFT") {
       throw new Error(
         "Akun gratis hanya bisa mengedit invoice draft. Invoice yang sudah dikirim/lunas tidak bisa diubah.",
       );
@@ -205,7 +213,7 @@ export async function updateInvoice(
           { paymentMethod: { not: "NOTAKU_DIGITAL" } },
           { paymentMethod: null },
         ],
-        ...(invoice.user.plan === "FREE" ? { status: "DRAFT" as const } : {}),
+        ...(isFreePlan ? { status: "DRAFT" as const } : {}),
       },
       data: {
         customerId: parsed.data.customerId,
@@ -350,7 +358,14 @@ export async function deleteInvoice(id: string) {
 
   const invoice = await prisma.invoice.findUnique({
     where: { id, userId: user.id },
-    include: { user: { select: { plan: true } } },
+    include: {
+      user: {
+        select: {
+          plan: true,
+          subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
+        },
+      },
+    },
   });
 
   if (!invoice) throw new Error("Invoice tidak ditemukan");
@@ -363,7 +378,7 @@ export async function deleteInvoice(id: string) {
   }
 
   // Free users can only delete DRAFT invoices
-  if (invoice.user.plan === "FREE" && invoice.status !== "DRAFT") {
+  if (!isPaidPlan(resolveEffectivePlan(invoice.user)) && invoice.status !== "DRAFT") {
     throw new Error(
       "Akun gratis hanya bisa menghapus invoice draft. Invoice yang sudah dikirim/lunas tidak bisa dihapus.",
     );

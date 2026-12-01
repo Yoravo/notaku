@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { formatDateWIB, getYearMonthWIB } from "@/lib/invoice-utils";
 import { sanitizeCsvCell } from "@/lib/csv";
+import { getEffectivePlan } from "@/lib/effective-plan";
+import { hasProFeatures } from "@/lib/plan-limits";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +13,14 @@ export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const effectivePlan = await getEffectivePlan(session.user.id);
+  if (!hasProFeatures(effectivePlan)) {
+    return NextResponse.json(
+      { error: "Ekspor laporan laba rugi eksklusif untuk paket NotaKu PRO dan Business." },
+      { status: 403 },
+    );
   }
 
   const { searchParams } = new URL(request.url);
