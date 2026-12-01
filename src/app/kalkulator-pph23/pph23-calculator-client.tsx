@@ -77,6 +77,8 @@ Dihitung via Kalkulator Pajak NotaKu (notaku.store/kalkulator-pph23)`;
           <h1 className="text-2xl sm:text-4xl font-extrabold text-ink tracking-tight mb-3">
             Kalkulator PPh 23 Jasa & Potongan Invoice
           </h1>
+          {/* TODO(SEO-TAX): Verifikasi tarif 2%/4% dan frasa "tarif resmi" terhadap sumber DJP/PMK.
+              Jangan menambah kutipan peraturan atau klaim baru tanpa konfirmasi owner. */}
           <p className="text-sm sm:text-base text-ink-soft leading-relaxed">
             Hitung besaran potongan pajak PPh Pasal 23 atas jasa konsultan, agensi, IT, dan sewa dengan tarif resmi (2% ber-NPWP atau 4% tanpa NPWP) secara akurat.
           </p>

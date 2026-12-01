@@ -65,6 +65,8 @@ export default async function PpnCalculatorPage() {
       "Kalkulator hitung otomatis nilai DPP, PPN 11%, dan PPN 12% untuk tagihan dan transaksi bisnis di Indonesia.",
   };
 
+  // TODO(SEO-TAX): Verifikasi jawaban FAQ PPN (tarif 11%/12%, rumus DPP, rujukan UU HPP)
+  // terhadap sumber DJP/PMK terbaru sebelum dipublikasikan. Jangan mengarang kutipan peraturan.
   const faqJsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",

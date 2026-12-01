@@ -64,6 +64,8 @@ export default async function Pph23CalculatorPage() {
       "Kalkulator potongan pajak PPh 23 atas jasa dan sewa untuk akuntan, perusahaan, konsultan, dan freelancer Indonesia.",
   };
 
+  // TODO(SEO-TAX): Verifikasi jawaban FAQ PPh 23 (tarif 2%/4%, objek jasa, kewajiban pemotong)
+  // terhadap sumber DJP/PMK terbaru sebelum dipublikasikan. Jangan mengarang kutipan peraturan.
   const faqJsonLd = {
     "@context": "https://schema.org",
     "@type": "FAQPage",

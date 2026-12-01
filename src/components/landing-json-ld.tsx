@@ -13,7 +13,7 @@ export async function LandingJsonLd() {
     logo: `${baseUrl}/logo.png`,
     image: `${baseUrl}/opengraph-image`,
     description:
-      "Aplikasi invoice generator online, manajemen tagihan, kuitansi digital, dan billing SaaS terpercaya untuk UMKM dan bisnis Indonesia.",
+      "Aplikasi invoice generator online, manajemen tagihan, kuitansi digital, dan billing SaaS untuk UMKM dan bisnis Indonesia.",
   };
 
   const webSiteSchema = {

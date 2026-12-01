@@ -73,6 +73,8 @@ export function PpnCalculatorClient({ session }: { session?: any }) {
           <h1 className="font-sans text-2xl sm:text-4xl font-extrabold tracking-tight text-ink">
             Kalkulator PPN 11% & 12% dan DPP Online
           </h1>
+          {/* TODO(SEO-TAX): Verifikasi sumber DJP/PMK untuk referensi "regulasi perpajakan terbaru".
+              Jangan menambah kutipan peraturan atau klaim "tarif resmi" tanpa konfirmasi owner. */}
           <p className="mt-2.5 text-xs sm:text-sm text-ink-soft max-w-2xl mx-auto leading-relaxed">
             Hitung otomatis nilai DPP (Dasar Pengenaan Pajak), nominal PPN, serta total tagihan sebelum atau sesudah pajak sesuai regulasi perpajakan terbaru di Indonesia.
           </p>
