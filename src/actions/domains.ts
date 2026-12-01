@@ -14,6 +14,8 @@ import {
   type DnsCheckResult,
 } from "@/lib/domain-verification";
 import { customDomainSchema } from "@/lib/validations";
+import { getEffectivePlan } from "@/lib/effective-plan";
+import { hasBusinessFeatures } from "@/lib/plan-limits";
 
 async function getUser() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -38,21 +40,23 @@ export interface CustomDomainData {
 export async function getCustomDomainSettings(): Promise<CustomDomainData> {
   const sessionUser = await getUser();
 
-  const user = await prisma.user.findUnique({
-    where: { id: sessionUser.id },
-    select: {
-      plan: true,
-      customDomain: true,
-      customDomainVerified: true,
-      customDomainTxt: true,
-      subdomainSlug: true,
-    },
-  });
+  const [user, effectivePlan] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: sessionUser.id },
+      select: {
+        customDomain: true,
+        customDomainVerified: true,
+        customDomainTxt: true,
+        subdomainSlug: true,
+      },
+    }),
+    getEffectivePlan(sessionUser.id),
+  ]);
 
   const baseDomain = process.env.NEXT_PUBLIC_APP_DOMAIN || "notaku.store";
 
   return {
-    plan: (user?.plan as "FREE" | "LITE" | "PRO" | "BUSINESS") || "FREE",
+    plan: effectivePlan,
     customDomain: user?.customDomain || null,
     customDomainVerified: Boolean(user?.customDomainVerified),
     customDomainTxt: user?.customDomainTxt || null,
@@ -76,12 +80,15 @@ export async function saveDomainSettings(data: {
 
   const validated = customDomainSchema.parse(data);
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: { plan: true, customDomain: true, customDomainTxt: true, subdomainSlug: true },
-  });
+  const [dbUser, effectivePlan] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: user.id },
+      select: { customDomain: true, customDomainTxt: true, subdomainSlug: true },
+    }),
+    getEffectivePlan(user.id),
+  ]);
 
-  if (dbUser?.plan !== "BUSINESS") {
+  if (!hasBusinessFeatures(effectivePlan)) {
     throw new Error("Fitur Custom Domain dan Subdomain White-Label eksklusif untuk pelanggan NotaKu Business.");
   }
 
@@ -150,17 +157,19 @@ export async function verifyCustomDomain(): Promise<DnsCheckResult> {
   const user = await getUser();
   await checkServerActionRateLimit(user.id, "write");
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: {
-      plan: true,
-      customDomain: true,
-      customDomainTxt: true,
-      customDomainVerified: true,
-    },
-  });
+  const [dbUser, effectivePlan] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: user.id },
+      select: {
+        customDomain: true,
+        customDomainTxt: true,
+        customDomainVerified: true,
+      },
+    }),
+    getEffectivePlan(user.id),
+  ]);
 
-  if (dbUser?.plan !== "BUSINESS") {
+  if (!hasBusinessFeatures(effectivePlan)) {
     throw new Error("Fitur verifikasi domain hanya untuk pengguna NotaKu Business.");
   }
 

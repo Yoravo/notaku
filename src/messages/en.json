@@ -187,7 +187,7 @@
   },
   "bottomCta": {
     "title": "Start Creating Professional Invoices Today",
-    "desc": "Leave behind time-consuming manual workflows. Join thousands of businesses managing billing and invoicing seamlessly.",
+    "desc": "Leave behind time-consuming manual workflows. Manage your business billing and invoicing in one place.",
     "ctaUser": "Go to My Dashboard",
     "ctaGuest": "Sign Up Free (Takes 30s)",
     "note": "Free plan available forever • No credit card required • Cancel anytime"
@@ -1170,7 +1170,18 @@
     "payoutPriorityFeature": "Payout Processing Speed",
     "included": "Included",
     "priorityFast": "Top Priority",
-    "standard": "Standard"
+    "standard": "Standard",
+    "paymentCheckingTitle": "Verifying payment status...",
+    "paymentCheckingDesc": "Checking your latest payment confirmation with Mayar gateway.",
+    "paymentCompletedTitle": "Payment confirmed",
+    "paymentCompletedDesc": "See your current plan below.",
+    "paymentPendingTitle": "Payment is still awaiting confirmation",
+    "paymentPendingDesc": "If you already paid, select Recheck Status. Do not pay again while waiting for confirmation.",
+    "paymentRejectedTitle": "Payment was not completed or expired",
+    "paymentRejectedDesc": "The previous checkout link is no longer active. You can start a new checkout anytime.",
+    "paymentErrorTitle": "Unable to verify payment status",
+    "paymentErrorDesc": "A connection issue occurred while checking Mayar. Please try rechecking shortly.",
+    "paymentRecheckButton": "Recheck Status"
   },
   "referrals": {
     "title": "Referral & Affiliate Program",

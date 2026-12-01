@@ -73,6 +73,8 @@ function invoiceActionHarness({ activeCheckout = false, status = 'SENT', method 
     '@/lib/invoice-calculations': { calculateInvoiceTotals: () => ({ subtotal: 1000, total: 1000, discountType: 'FIXED', discountValue: 0, discountAmount: 0, taxRate: 0, taxAmount: 0 }) },
     '@/lib/bot-notifications': { notifySellerInvoicePaid: async () => {} },
     '@/lib/audit-log': { auditLog: async () => {} },
+    '@/lib/effective-plan': { resolveEffectivePlan: (u) => u?.plan ?? 'FREE' },
+    '@/lib/plan-limits': { isPaidPlan: (p) => p === 'LITE' || p === 'PRO' || p === 'BUSINESS' },
   };
   const actions = loadTypeScript('../src/actions/invoices.ts', dependencies);
   const editInput = { customerId: 'customer', items: [{ description: 'x', quantity: 1, price: 1000 }] };

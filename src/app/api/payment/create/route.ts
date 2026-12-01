@@ -1,10 +1,11 @@
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
 import { createOrReuseCheckout, CheckoutConflictError } from "@/lib/payment-checkout";
 import { reconcilePaymentAttempt } from "@/lib/payment-reconciliation";
+import { processPaymentOutbox } from "@/lib/payment-outbox";
 import { validatePromoCode, getPlanPrice, type PlanType, type PlanInterval } from "@/lib/promos";
 import { getCanonicalAppOrigin } from "@/lib/app-url";
 
@@ -14,12 +15,28 @@ const INTERVAL_META: Record<PlanInterval, { label: string; days: number }> = { M
 export async function GET(request: Request) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const attemptId = new URL(request.url).searchParams.get("attemptId");
+  if (!(await checkRateLimit(`payment:reconcile:${session.user.id}`, 20, 60))) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+  const attemptId = new URL(request.url).searchParams.get("attemptId")?.trim();
   if (!attemptId) return NextResponse.json({ error: "attemptId is required" }, { status: 400 });
   const attempt = await prisma.paymentAttempt.findFirst({ where: { id: attemptId, userId: session.user.id, purpose: "SUBSCRIPTION" }, select: { id: true } });
   if (!attempt) return NextResponse.json({ error: "Payment attempt not found" }, { status: 404 });
-  try { return NextResponse.json(await reconcilePaymentAttempt(attempt.id)); }
-  catch { return NextResponse.json({ error: "Payment status verification failed" }, { status: 502 }); }
+  try {
+    const outcome = await reconcilePaymentAttempt(attempt.id);
+    if (outcome.state === "completed") {
+      after(async () => {
+        try {
+          await processPaymentOutbox();
+        } catch (error) {
+          console.error("Payment outbox post-reconcile processing failed:", error);
+        }
+      });
+    }
+    return NextResponse.json(outcome);
+  } catch {
+    return NextResponse.json({ error: "Payment status verification failed" }, { status: 502 });
+  }
 }
 
 export async function POST(request: Request) {

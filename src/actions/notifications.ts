@@ -7,6 +7,8 @@ import { revalidatePath } from "next/cache";
 import { checkServerActionRateLimit } from "@/lib/rate-limit";
 import { auditLog } from "@/lib/audit-log";
 import { sendTelegramMessage, sendDiscordWebhook } from "@/lib/bot-notifications";
+import { getEffectivePlan } from "@/lib/effective-plan";
+import { hasBusinessFeatures } from "@/lib/plan-limits";
 import { z } from "zod";
 
 async function getUser() {
@@ -40,23 +42,25 @@ const updateSchema = z.object({
 
 export async function getBotNotificationSettings(): Promise<BotNotificationSettings> {
   const user = await getUser();
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: {
-      plan: true,
-      telegramChatId: true,
-      telegramBotToken: true,
-      telegramEnabled: true,
-      discordWebhookUrl: true,
-      discordEnabled: true,
-      notifyOnPayment: true,
-      notifyOnDueDate: true,
-      notifyOnRecurring: true,
-    },
-  });
+  const [dbUser, effectivePlan] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: user.id },
+      select: {
+        telegramChatId: true,
+        telegramBotToken: true,
+        telegramEnabled: true,
+        discordWebhookUrl: true,
+        discordEnabled: true,
+        notifyOnPayment: true,
+        notifyOnDueDate: true,
+        notifyOnRecurring: true,
+      },
+    }),
+    getEffectivePlan(user.id),
+  ]);
 
   return {
-    isPro: dbUser?.plan === "BUSINESS",
+    isPro: hasBusinessFeatures(effectivePlan),
     telegramChatId: dbUser?.telegramChatId || null,
     telegramBotToken: dbUser?.telegramBotToken || null,
     telegramEnabled: dbUser?.telegramEnabled || false,
@@ -74,13 +78,8 @@ export async function updateBotNotificationSettings(data: z.infer<typeof updateS
 
   const validated = updateSchema.parse(data);
 
-  // Verifikasi plan PRO
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: { plan: true },
-  });
-
-  if (dbUser?.plan !== "BUSINESS") {
+  const effectivePlan = await getEffectivePlan(user.id);
+  if (!hasBusinessFeatures(effectivePlan)) {
     throw new Error("Fitur notifikasi bot Telegram & Discord eksklusif untuk member NotaKu Business.");
   }
 
@@ -122,6 +121,11 @@ export async function sendTestTelegramNotification(botToken: string, chatId: str
   const user = await getUser();
   await checkServerActionRateLimit(user.id, "write");
 
+  const effectivePlan = await getEffectivePlan(user.id);
+  if (!hasBusinessFeatures(effectivePlan)) {
+    throw new Error("Fitur notifikasi bot Telegram & Discord eksklusif untuk member NotaKu Business.");
+  }
+
   if (!botToken || !chatId) {
     throw new Error("Bot Token dan Chat ID wajib diisi untuk melakukan tes.");
   }
@@ -150,6 +154,11 @@ export async function sendTestTelegramNotification(botToken: string, chatId: str
 export async function sendTestDiscordNotification(webhookUrl: string) {
   const user = await getUser();
   await checkServerActionRateLimit(user.id, "write");
+
+  const effectivePlan = await getEffectivePlan(user.id);
+  if (!hasBusinessFeatures(effectivePlan)) {
+    throw new Error("Fitur notifikasi bot Telegram & Discord eksklusif untuk member NotaKu Business.");
+  }
 
   if (!webhookUrl || !webhookUrl.startsWith("https://discord.com/api/webhooks/")) {
     throw new Error("Discord Webhook URL tidak valid.");

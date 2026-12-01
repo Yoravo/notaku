@@ -5,6 +5,8 @@ import { formatDateWIB } from "@/lib/invoice-utils";
 import { formatMoney } from "@/lib/currencies";
 import { PublicPaymentBox } from "@/components/invoices/public-payment-box";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { isPaidPlan } from "@/lib/plan-limits";
 import type { Metadata } from "next";
 
 export async function generateMetadata({
@@ -71,7 +73,15 @@ export default async function PublicInvoicePage({
 
   const invoice = await prisma.invoice.findUnique({
     where: { publicId },
-    include: { items: true, customer: true, user: true },
+    include: {
+      items: true,
+      customer: true,
+      user: {
+        include: {
+          subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
+        },
+      },
+    },
   });
 
   if (!invoice) notFound();
@@ -319,7 +329,7 @@ export default async function PublicInvoicePage({
         )}
 
         {/* Viral Branding & Structured Backlink Badge */}
-        {invoice.user.plan === "FREE" ? (
+        {!isPaidPlan(resolveEffectivePlan(invoice.user)) ? (
           <div className="mt-8 border-t border-slate-100 pt-6 text-center space-y-1.5">
             <p className="text-xs text-slate-500 font-medium">
               Dokumen tagihan ini dibuat secara otomatis dengan{" "}

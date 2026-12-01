@@ -8,6 +8,8 @@ import { checkServerActionRateLimit } from "@/lib/rate-limit";
 import { auditLog } from "@/lib/audit-log";
 import { generateApiKey, generateWebhookSecret } from "@/lib/api-keys";
 import { assertSafeWebhookUrl } from "@/lib/safe-webhook";
+import { getEffectivePlan } from "@/lib/effective-plan";
+import { hasBusinessFeatures } from "@/lib/plan-limits";
 import { z } from "zod";
 
 async function getUser() {
@@ -51,11 +53,8 @@ export async function getDeveloperSettings(): Promise<{
 }> {
   const user = await getUser();
 
-  const [dbUser, apiKeys, webhooks] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: user.id },
-      select: { plan: true },
-    }),
+  const [effectivePlan, apiKeys, webhooks] = await Promise.all([
+    getEffectivePlan(user.id),
     prisma.apiKey.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
@@ -80,7 +79,7 @@ export async function getDeveloperSettings(): Promise<{
     }),
   ]);
 
-  const isBusiness = dbUser?.plan === "BUSINESS";
+  const isBusiness = hasBusinessFeatures(effectivePlan);
 
   return {
     isBusiness,
@@ -122,12 +121,8 @@ export async function createApiKeyAction(data: { name: string }): Promise<{
     const user = await getUser();
     await checkServerActionRateLimit(user.id, "write");
 
-    const dbUser = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { plan: true },
-    });
-
-    if (dbUser?.plan !== "BUSINESS") {
+    const effectivePlan = await getEffectivePlan(user.id);
+    if (!hasBusinessFeatures(effectivePlan)) {
       throw new Error("Fitur Developer API Keys eksklusif untuk pelanggan NotaKu Business.");
     }
 
@@ -198,12 +193,8 @@ export async function createWebhookAction(data: {
     const user = await getUser();
     await checkServerActionRateLimit(user.id, "write");
 
-    const dbUser = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { plan: true },
-    });
-
-    if (dbUser?.plan !== "BUSINESS") {
+    const effectivePlan = await getEffectivePlan(user.id);
+    if (!hasBusinessFeatures(effectivePlan)) {
       throw new Error("Fitur Webhook Endpoints eksklusif untuk pelanggan NotaKu Business.");
     }
 

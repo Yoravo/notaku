@@ -2,6 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { renderInvoicePDF } from "@/lib/pdf/invoice-template";
 import { formatDateWIB } from "@/lib/invoice-utils";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { hasProFeatures, isPaidPlan } from "@/lib/plan-limits";
 
 export async function GET(
   request: Request,
@@ -13,7 +15,15 @@ export async function GET(
 
   const invoice = await prisma.invoice.findUnique({
     where: { publicId },
-    include: { items: true, customer: true, user: true },
+    include: {
+      items: true,
+      customer: true,
+      user: {
+        include: {
+          subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
+        },
+      },
+    },
   });
 
   if (!invoice) {
@@ -68,11 +78,10 @@ export async function GET(
     taxRate: Number(invoice.taxRate || 0),
     taxAmount: Number(invoice.taxAmount || 0),
     total: Number(invoice.total),
-    isFree: invoice.user.plan === "FREE",
-    template: invoice.user.invoiceTemplate.toLowerCase() as
-      | "classic"
-      | "modern"
-      | "minimal",
+    isFree: !isPaidPlan(resolveEffectivePlan(invoice.user)),
+    template: (hasProFeatures(resolveEffectivePlan(invoice.user))
+      ? invoice.user.invoiceTemplate.toLowerCase()
+      : "classic") as "classic" | "modern" | "minimal",
     themeColor: invoice.user.invoiceColor || "#0f6b4f",
     themeFont: invoice.user.invoiceFont || "Helvetica",
   };

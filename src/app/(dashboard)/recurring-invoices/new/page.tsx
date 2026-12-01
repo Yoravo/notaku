@@ -2,6 +2,8 @@ import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { hasProFeatures } from "@/lib/plan-limits";
 import { NewRecurringInvoiceClient } from "./new-recurring-invoice-client";
 import type { Metadata } from "next";
 
@@ -30,6 +32,7 @@ export default async function NewRecurringInvoicePage(props: {
       where: { id: session.user.id },
       select: {
         plan: true,
+        subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
         bankName: true,
         bankAccountNumber: true,
         bankAccountName: true,
@@ -37,7 +40,7 @@ export default async function NewRecurringInvoicePage(props: {
     }),
   ]);
 
-  const isPro = user?.plan === "PRO" || user?.plan === "BUSINESS";
+  const isPro = hasProFeatures(resolveEffectivePlan(user));
 
   return (
     <NewRecurringInvoiceClient

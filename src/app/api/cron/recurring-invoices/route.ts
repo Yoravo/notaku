@@ -14,6 +14,8 @@ import { renderInvoiceEmailHtml } from "@/lib/email-templates";
 import { formatDateWIB } from "@/lib/invoice-utils";
 import { auditLog } from "@/lib/audit-log";
 import { notifySellerRecurringGenerated } from "@/lib/bot-notifications";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { hasProFeatures } from "@/lib/plan-limits";
 
 /**
  * Recurring Invoices Automated Cron Job
@@ -90,13 +92,18 @@ export async function GET(request: Request) {
     }
 
     try {
-      // Cek apakah pemilik invoice masih aktif PRO atau BUSINESS
       const user = await prisma.user.findUnique({
         where: { id: profile.userId },
-        select: { id: true, plan: true, businessName: true, name: true },
+        select: {
+          id: true,
+          plan: true,
+          subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
+          businessName: true,
+          name: true,
+        },
       });
 
-      if (!user || (user.plan !== "PRO" && user.plan !== "BUSINESS")) {
+      if (!user || !hasProFeatures(resolveEffectivePlan(user))) {
         results.skippedNonPro++;
         continue;
       }

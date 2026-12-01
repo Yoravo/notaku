@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { formatMoney } from "@/lib/currencies";
 import { formatDateWIB } from "@/lib/invoice-utils";
+import { resolveEffectivePlan } from "@/lib/effective-plan";
+import { hasBusinessFeatures } from "@/lib/plan-limits";
 
 interface SendTelegramOptions {
   botToken?: string | null;
@@ -135,6 +137,7 @@ export async function notifySellerInvoicePaid(
       where: { id: userId },
       select: {
         plan: true,
+        subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
         telegramBotToken: true,
         telegramChatId: true,
         telegramEnabled: true,
@@ -144,7 +147,7 @@ export async function notifySellerInvoicePaid(
       },
     });
 
-    if (!user || user.plan !== "BUSINESS" || !user.notifyOnPayment) return;
+    if (!user || !hasBusinessFeatures(resolveEffectivePlan(user)) || !user.notifyOnPayment) return;
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://notaku.store";
     const invoiceUrl = `${appUrl}/i/${invoice.publicId}`;
@@ -217,6 +220,7 @@ export async function notifySellerDueToday(
       where: { id: userId },
       select: {
         plan: true,
+        subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
         telegramBotToken: true,
         telegramChatId: true,
         telegramEnabled: true,
@@ -226,7 +230,7 @@ export async function notifySellerDueToday(
       },
     });
 
-    if (!user || user.plan !== "BUSINESS" || !user.notifyOnDueDate) return;
+    if (!user || !hasBusinessFeatures(resolveEffectivePlan(user)) || !user.notifyOnDueDate) return;
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://notaku.store";
 
@@ -299,6 +303,7 @@ export async function notifySellerRecurringGenerated(
       where: { id: userId },
       select: {
         plan: true,
+        subscription: { select: { status: true, plan: true, currentPeriodEnd: true } },
         telegramBotToken: true,
         telegramChatId: true,
         telegramEnabled: true,
@@ -308,7 +313,7 @@ export async function notifySellerRecurringGenerated(
       },
     });
 
-    if (!user || user.plan !== "BUSINESS" || !user.notifyOnRecurring) return;
+    if (!user || !hasBusinessFeatures(resolveEffectivePlan(user)) || !user.notifyOnRecurring) return;
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://notaku.store";
     const invoiceUrl = `${appUrl}/i/${invoice.publicId}`;

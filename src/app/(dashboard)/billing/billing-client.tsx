@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { UpgradeButton } from "@/components/upgrade-button";
 import { formatDateWIB } from "@/lib/invoice-utils";
 import {
@@ -8,6 +10,10 @@ import {
   DocumentTextIcon,
   UsersIcon,
   BoltIcon,
+  ArrowPathIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  ExclamationTriangleIcon,
 } from "@heroicons/react/24/outline";
 import { useTranslations } from "next-intl";
 
@@ -32,18 +38,65 @@ interface BillingClientProps {
     used: number;
     limit: number;
   };
+  initialAttemptId?: string | null;
 }
+
+type PaymentCheckState = "idle" | "checking" | "completed" | "pending" | "rejected" | "error";
 
 export function BillingClient({
   user,
   invoiceUsage,
   customerUsage,
+  initialAttemptId = null,
 }: BillingClientProps) {
+  const router = useRouter();
   const tBilling = useTranslations("billing");
   const isBusiness = user.plan === "BUSINESS";
   const isPro = user.plan === "PRO";
   const isLite = user.plan === "LITE";
   const isPaid = isLite || isPro || isBusiness;
+
+  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{
+    attemptId: string;
+    retry: number;
+    state: "completed" | "pending" | "rejected" | "error";
+  }>();
+  const paymentCheck: PaymentCheckState = !initialAttemptId
+    ? "idle"
+    : result?.attemptId === initialAttemptId && result.retry === retry
+      ? result.state
+      : "checking";
+
+  useEffect(() => {
+    if (!initialAttemptId) return;
+    const attemptId = initialAttemptId;
+    const controller = new AbortController();
+
+    async function verifyAttempt() {
+      try {
+        const response = await fetch(`/api/payment/create?attemptId=${encodeURIComponent(attemptId)}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Payment verification failed");
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+
+        const state = data.state === "completed" ? "completed"
+          : data.state === "pending" || data.state === "busy" ? "pending"
+          : data.state === "rejected" && String(data.reason).startsWith("provider_") ? "rejected"
+          : "error";
+        setResult({ attemptId, retry, state });
+        if (state === "completed") router.refresh();
+      } catch {
+        if (!controller.signal.aborted) setResult({ attemptId, retry, state: "error" });
+      }
+    }
+
+    void verifyAttempt();
+    return () => controller.abort();
+  }, [initialAttemptId, retry, router]);
 
   const invoicePercent = isPaid
     ? 0
@@ -64,6 +117,66 @@ export function BillingClient({
           {tBilling("subtitle")}
         </p>
       </div>
+
+      {paymentCheck !== "idle" && (
+        <div
+          role="status"
+          className={`rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
+            paymentCheck === "completed"
+              ? "border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200"
+              : paymentCheck === "pending" || paymentCheck === "checking"
+                ? "border-amber-200 dark:border-amber-800/70 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200"
+                : "border-rose-200 dark:border-rose-800/70 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200"
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            {paymentCheck === "completed" ? (
+              <CheckCircleIcon className="h-5 w-5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+            ) : paymentCheck === "checking" ? (
+              <ArrowPathIcon aria-hidden="true" className="h-5 w-5 shrink-0 mt-0.5 motion-safe:animate-spin text-amber-600 dark:text-amber-400" />
+            ) : paymentCheck === "pending" ? (
+              <ClockIcon className="h-5 w-5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+            ) : (
+              <ExclamationTriangleIcon className="h-5 w-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            )}
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold">
+                {paymentCheck === "checking"
+                  ? tBilling("paymentCheckingTitle")
+                  : paymentCheck === "completed"
+                    ? tBilling("paymentCompletedTitle")
+                    : paymentCheck === "pending"
+                      ? tBilling("paymentPendingTitle")
+                      : paymentCheck === "rejected"
+                        ? tBilling("paymentRejectedTitle")
+                        : tBilling("paymentErrorTitle")}
+              </p>
+              <p className="text-xs opacity-90">
+                {paymentCheck === "checking"
+                  ? tBilling("paymentCheckingDesc")
+                  : paymentCheck === "completed"
+                    ? tBilling("paymentCompletedDesc")
+                    : paymentCheck === "pending"
+                      ? tBilling("paymentPendingDesc")
+                      : paymentCheck === "rejected"
+                        ? tBilling("paymentRejectedDesc")
+                        : tBilling("paymentErrorDesc")}
+              </p>
+            </div>
+          </div>
+
+          {initialAttemptId && (paymentCheck === "pending" || paymentCheck === "error") && (
+            <button
+              type="button"
+              onClick={() => setRetry((value) => value + 1)}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-current/25 bg-white/80 dark:bg-slate-900/70 px-4 py-2 text-xs font-semibold transition hover:opacity-90 cursor-pointer"
+            >
+              <ArrowPathIcon aria-hidden="true" className="h-4 w-4" />
+              {tBilling("paymentRecheckButton")}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Active Plan Overview Card */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-7 shadow-2xs space-y-6">
